@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Rent Manager: Полный учет</title>
+    <style>
+        :root { --prm: #2563eb; --bg: #f1f5f9; --txt: #1e293b; --suc: #16a34a; --err: #dc2626; }
+        * { box-sizing: border-box; font-family: -apple-system, sans-serif; }
+        body { background: var(--bg); color: var(--txt); margin: 0; padding-bottom: 40px; }
+        
+        .tabs { display: flex; position: sticky; top: 0; background: #fff; z-index: 100; border-bottom: 1px solid #e2e8f0; }
+        .tab { flex: 1; padding: 15px; text-align: center; font-size: 12px; font-weight: bold; color: #64748b; cursor: pointer; }
+        .tab.active { color: var(--prm); border-bottom: 3px solid var(--prm); background: #f8fafc; }
+
+        .container { padding: 15px; max-width: 600px; margin: 0 auto; }
+        .page { display: none; }
+        .page.active { display: block; }
+        
+        .card { background: white; padding: 15px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); margin-bottom: 15px; }
+        h3 { margin: 0 0 15px 0; font-size: 16px; color: var(--prm); }
+        
+        select, input { width: 100%; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; outline: none; margin-bottom: 5px; }
+        label { display: block; font-size: 11px; font-weight: 700; color: #64748b; margin-bottom: 4px; text-transform: uppercase; }
+        
+        .field { margin-bottom: 12px; }
+        .btn { width: 100%; padding: 15px; border: none; border-radius: 10px; background: var(--prm); color: white; font-weight: bold; font-size: 16px; cursor: pointer; }
+        .btn-edit { background: #e2e8f0; color: var(--txt); font-size: 12px; padding: 8px; width: auto; flex: 1; margin-right: 5px; }
+        .btn-del { background: #fee2e2; color: var(--err); font-size: 12px; padding: 8px; width: auto; flex: 1; }
+
+        /* Оформление истории */
+        .hist-card { border-left: 5px solid var(--prm); }
+        .hist-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
+        .hist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 12px; margin-bottom: 10px; }
+        .hist-item { color: #475569; border-bottom: 1px solid #f8fafc; padding: 2px 0; }
+        .total-val { font-size: 18px; font-weight: 800; color: var(--suc); }
+        .actions { display: flex; gap: 10px; margin-top: 10px; }
+
+        .flat-selector { background: #fff; padding: 10px; border-radius: 10px; margin-bottom: 15px; border: 1px solid #e2e8f0; }
+    </style>
+</head>
+<body>
+
+<div class="tabs">
+    <div class="tab active" onclick="sw('calc', this)">РАСЧЕТ</div>
+    <div class="tab" onclick="sw('hist', this)">ИСТОРИЯ</div>
+    <div class="tab" onclick="sw('flats', this)">ОБЪЕКТЫ</div>
+</div>
+
+<div class="container">
+    <div class="flat-selector">
+        <label>Выбранная квартира:</label>
+        <select id="currentFlat" onchange="changeFlat()"></select>
+    </div>
+
+    <div id="p-calc" class="page active">
+        <div class="card">
+            <h3 id="calcTitle">Новый расчет</h3>
+            <div id="fields"></div>
+            <button class="btn" onclick="saveCalculation()">Сохранить в историю</button>
+        </div>
+    </div>
+
+    <div id="p-hist" class="page">
+        <div id="historyList"></div>
+    </div>
+
+    <div id="p-flats" class="page">
+        <div class="card">
+            <h3>Добавить квартиру</h3>
+            <input type="text" id="newFlatName" placeholder="Название (напр. кв. 42)">
+            <button class="btn" style="background:var(--suc)" onclick="addFlat()">Добавить</button>
+        </div>
+        <div class="card">
+            <h3>Тарифы для объекта</h3>
+            <label>Холодная вода (поле 2)</label><input type="number" id="t2" step="0.01">
+            <label>Электричество (поле 3)</label><input type="number" id="t3" step="0.01">
+            <label>Газ (поле 9)</label><input type="number" id="t9" step="0.01">
+            <button class="btn" onclick="saveTarifs()">Сохранить тарифы</button>
+        </div>
+    </div>
+</div>
+
+<script>
+    let appData = JSON.parse(localStorage.getItem('rent_v5_data')) || {
+        flats: [{ id: 1, name: "Квартира 1", tarifs: {t2:0,t3:0,t9:0}, history: [] }],
+        currentId: 1
+    };
+
+    const labels = [
+        "Аренда", "Холодная вода (м³)", "Электричество (кВт)", "Интернет", 
+        "ЖЭК", "Вывоз мусора", "Отопление", "Отопление абонплата", 
+        "Газ (м³)", "Доставка газа", "Домофон"
+    ];
+
+    function save() { localStorage.setItem('rent_v5_data', JSON.stringify(appData)); }
+
+    function sw(id, el) {
+        document.querySelectorAll('.page, .tab').forEach(x => x.classList.remove('active'));
+        document.getElementById('p-' + id).classList.add('active');
+        el.classList.add('active');
+        if(id === 'hist') renderHistory();
+    }
+
+    function renderFields() {
+        let h = '';
+        labels.forEach((l, i) => {
+            let n = i + 1;
+            h += `<div class="field"><label>${n}. ${l}</label><input type="number" id="f${n}" step="0.01" value=""></div>`;
+        });
+        document.getElementById('fields').innerHTML = h;
+    }
+
+    function changeFlat() {
+        appData.currentId = parseInt(document.getElementById('currentFlat').value);
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        document.getElementById('t2').value = f.tarifs.t2;
+        document.getElementById('t3').value = f.tarifs.t3;
+        document.getElementById('t9').value = f.tarifs.t9;
+        save();
+        renderHistory();
+    }
+
+    function saveTarifs() {
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        f.tarifs = {
+            t2: parseFloat(document.getElementById('t2').value) || 0,
+            t3: parseFloat(document.getElementById('t3').value) || 0,
+            t9: parseFloat(document.getElementById('t9').value) || 0
+        };
+        save();
+        alert("Тарифы сохранены");
+    }
+
+    function addFlat() {
+        let name = document.getElementById('newFlatName').value;
+        if(!name) return;
+        let id = Date.now();
+        appData.flats.push({ id, name, tarifs: {t2:0,t3:0,t9:0}, history: [] });
+        appData.currentId = id;
+        save();
+        location.reload();
+    }
+
+    function saveCalculation() {
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        let vals = [];
+        for(let i=1; i<=11; i++) vals.push(parseFloat(document.getElementById('f'+i).value) || 0);
+
+        let cost2 = vals[1] * f.tarifs.t2;
+        let cost3 = vals[2] * f.tarifs.t3;
+        let cost9 = vals[8] * f.tarifs.t9;
+
+        let total = vals[0] + cost2 + cost3 + vals[3] + vals[4] + vals[5] + vals[6] + vals[7] + cost9 + vals[9] + vals[10];
+
+        let entry = {
+            id: Date.now(),
+            date: new Date().toLocaleDateString('ru-RU', {day:'2-digit', month:'short', year:'numeric'}),
+            vals: vals,
+            total: total
+        };
+
+        f.history.unshift(entry);
+        save();
+        renderHistory();
+        alert("Данные сохранены!");
+        sw('hist', document.querySelectorAll('.tab')[1]);
+    }
+
+    function renderHistory() {
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        let h = `<h3>История: ${f.name}</h3>`;
+        f.history.forEach(entry => {
+            let details = '';
+            labels.forEach((l, i) => {
+                let val = entry.vals[i];
+                let displayVal = val;
+                // Показываем расчет для тарифов
+                if(i===1) displayVal = `${val} м³ × ${f.tarifs.t2} = ${(val*f.tarifs.t2).toFixed(2)}`;
+                if(i===2) displayVal = `${val} кВт × ${f.tarifs.t3} = ${(val*f.tarifs.t3).toFixed(2)}`;
+                if(i===8) displayVal = `${val} м³ × ${f.tarifs.t9} = ${(val*f.tarifs.t9).toFixed(2)}`;
+                
+                details += `<div class="hist-item"><b>${i+1}. ${l}:</b> ${displayVal}</div>`;
+            });
+
+            h += `<div class="card hist-card">
+                <div class="hist-header">
+                    <span>${entry.date}</span>
+                    <span class="total-val">${entry.total.toFixed(2)}</span>
+                </div>
+                <div class="hist-grid">${details}</div>
+                <div class="actions">
+                    <button class="btn-edit" onclick="editEntry(${entry.id})">Изменить</button>
+                    <button class="btn-del" onclick="deleteEntry(${entry.id})">Удалить</button>
+                </div>
+            </div>`;
+        });
+        document.getElementById('historyList').innerHTML = h || "Нет записей";
+    }
+
+    function deleteEntry(id) {
+        if(!confirm("Удалить эту запись?")) return;
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        f.history = f.history.filter(x => x.id !== id);
+        save();
+        renderHistory();
+    }
+
+    function editEntry(id) {
+        let f = appData.flats.find(x => x.id === appData.currentId);
+        let entry = f.history.find(x => x.id === id);
+        entry.vals.forEach((v, i) => {
+            document.getElementById('f'+(i+1)).value = v;
+        });
+        sw('calc', document.querySelectorAll('.tab')[0]);
+        document.getElementById('calcTitle').innerText = "Редактирование записи от " + entry.date;
+        // Удаляем старую версию при сохранении новой
+        f.history = f.history.filter(x => x.id !== id);
+        save();
+    }
+
+    // Инициализация
+    document.getElementById('currentFlat').innerHTML = appData.flats.map(x => `<option value="${x.id}" ${x.id==appData.currentId?'selected':''}>${x.name}</option>`).join('');
+    renderFields();
+    changeFlat();
+</script>
+</body>
+</html>
