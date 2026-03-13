@@ -28,7 +28,6 @@
         .btn-edit { background: #e2e8f0; color: var(--txt); font-size: 12px; padding: 8px; width: auto; flex: 1; margin-right: 5px; }
         .btn-del { background: #fee2e2; color: var(--err); font-size: 12px; padding: 8px; width: auto; flex: 1; }
 
-        /* Оформление истории */
         .hist-card { border-left: 5px solid var(--prm); }
         .hist-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; border-bottom: 1px solid #eee; padding-bottom: 5px; }
         .hist-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; font-size: 12px; margin-bottom: 10px; }
@@ -37,6 +36,9 @@
         .actions { display: flex; gap: 10px; margin-top: 10px; }
 
         .flat-selector { background: #fff; padding: 10px; border-radius: 10px; margin-bottom: 15px; border: 1px solid #e2e8f0; }
+        
+        /* Стили для нового блока переноса */
+        .transfer-section { border: 2px dashed #6366f1; background: #f5f3ff; }
     </style>
 </head>
 <body>
@@ -78,6 +80,14 @@
             <label>Газ (поле 9)</label><input type="number" id="t9" step="0.01">
             <button class="btn" onclick="saveTarifs()">Сохранить тарифы</button>
         </div>
+
+        <div class="card transfer-section">
+            <h3>Резервное копирование / Перенос</h3>
+            <p style="font-size: 12px; color: #4b5563;">Используйте это, чтобы перенести данные с телефона на GitHub.</p>
+            <button class="btn" onclick="exportData()" style="margin-bottom: 10px; background: #6366f1;">1. Скопировать данные из памяти</button>
+            <button class="btn" onclick="importData()" style="background: #a855f7;">2. Вставить данные на новом месте</button>
+            <textarea id="transferArea" style="width:100%; height:80px; margin-top:10px; font-size:10px; display:none;" readonly></textarea>
+        </div>
     </div>
 </div>
 
@@ -114,6 +124,7 @@
     function changeFlat() {
         appData.currentId = parseInt(document.getElementById('currentFlat').value);
         let f = appData.flats.find(x => x.id === appData.currentId);
+        if(!f) return;
         document.getElementById('t2').value = f.tarifs.t2;
         document.getElementById('t3').value = f.tarifs.t3;
         document.getElementById('t9').value = f.tarifs.t9;
@@ -175,7 +186,6 @@
             labels.forEach((l, i) => {
                 let val = entry.vals[i];
                 let displayVal = val;
-                // Показываем расчет для тарифов
                 if(i===1) displayVal = `${val} м³ × ${f.tarifs.t2} = ${(val*f.tarifs.t2).toFixed(2)}`;
                 if(i===2) displayVal = `${val} кВт × ${f.tarifs.t3} = ${(val*f.tarifs.t3).toFixed(2)}`;
                 if(i===8) displayVal = `${val} м³ × ${f.tarifs.t9} = ${(val*f.tarifs.t9).toFixed(2)}`;
@@ -214,9 +224,34 @@
         });
         sw('calc', document.querySelectorAll('.tab')[0]);
         document.getElementById('calcTitle').innerText = "Редактирование записи от " + entry.date;
-        // Удаляем старую версию при сохранении новой
         f.history = f.history.filter(x => x.id !== id);
         save();
+    }
+
+    // ФУНКЦИИ ДЛЯ ПЕРЕНОСА
+    function exportData() {
+        const data = localStorage.getItem('rent_v5_data');
+        if (!data) { alert("Данные не найдены!"); return; }
+        const area = document.getElementById('transferArea');
+        area.value = data;
+        area.style.display = 'block';
+        area.select();
+        document.execCommand('copy');
+        alert("Данные скопированы в буфер обмена! Сохраните их в заметках или мессенджере.");
+    }
+
+    function importData() {
+        const text = prompt("Вставьте сюда скопированный код данных:");
+        if (text) {
+            try {
+                JSON.parse(text);
+                localStorage.setItem('rent_v5_data', text);
+                alert("Данные успешно импортированы!");
+                location.reload();
+            } catch (e) {
+                alert("Ошибка! Некорректный формат данных.");
+            }
+        }
     }
 
     // Инициализация
